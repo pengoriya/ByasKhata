@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f6f2" />
+    <meta
+      name="description"
+      content="A private, cloud-backed ledger for gold-backed loans, collateral, and compound interest."
+    />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Byaj Khata</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Byaj Khata home">
+          <span class="brand-mark" aria-hidden="true">B</span>
+          <span>Byaj Khata</span>
+        </a>
+        <div class="topbar-actions">
+          <button class="button button-quiet" id="template-button" type="button">CSV template</button>
+          <button class="button button-quiet" id="import-button" type="button">Import CSV</button>
+          <button class="button button-quiet" id="sign-out-button" type="button" hidden>Sign out</button>
+          <input id="import-file" type="file" accept="text/csv,.csv" hidden />
+        </div>
+      </header>
+
+      <main>
+        <section id="login-panel" class="login-panel" hidden>
+          <p class="eyebrow">PRIVATE BUSINESS LEDGER</p>
+          <h1>Sign in to your ledger.</h1>
+          <p class="intro-copy">Use the owner account created for your Supabase project.</p>
+          <div id="login-notice" class="notice" role="status" aria-live="polite" hidden></div>
+          <form id="login-form" class="login-form">
+            <label class="field">
+              <span>Email</span>
+              <input name="email" type="email" autocomplete="username" required />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input name="password" type="password" autocomplete="current-password" required />
+            </label>
+            <button class="button button-primary" type="submit">Sign in</button>
+          </form>
+        </section>
+
+        <section id="setup-panel" class="login-panel" hidden>
+          <p class="eyebrow">SETUP REQUIRED</p>
+          <h1>Connect your private ledger.</h1>
+          <p class="intro-copy">Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your local environment and deployment settings, then rebuild the app.</p>
+        </section>
+
+        <div id="app-content" hidden>
+          <section class="intro">
+            <div>
+              <p class="eyebrow">YOUR PRIVATE LEDGER</p>
+              <h1>Keep every loan in view.</h1>
+              <p class="intro-copy">Track gold-backed loans, collateral, payments, and compound interest.</p>
+            </div>
+            <button class="button button-primary" id="add-account-button" type="button">
+              <span aria-hidden="true">＋</span> Add loan
+            </button>
+          </section>
+
+          <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+          <section class="summary-grid" aria-label="Ledger summary">
+            <article class="summary-card">
+              <span class="summary-label">Loans</span>
+              <strong id="summary-count">0</strong>
+            </article>
+            <article class="summary-card">
+              <span class="summary-label">Total principal</span>
+              <strong id="summary-principal">₹0.00</strong>
+            </article>
+            <article class="summary-card">
+              <span class="summary-label">Assessed gold value</span>
+              <strong id="summary-collateral">₹0.00</strong>
+            </article>
+            <article class="summary-card summary-card-accent">
+              <span class="summary-label">Total outstanding</span>
+              <strong id="summary-outstanding">₹0.00</strong>
+            </article>
+          </section>
+
+          <section class="accounts-section">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">YOUR LEDGER</p>
+                <h2>Loans</h2>
+              </div>
+              <label class="search-wrap">
+                <span class="visually-hidden">Search loans</span>
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input id="search-input" type="search" placeholder="Search loans" />
+              </label>
+            </div>
+            <div id="account-list" class="account-list"></div>
+            <div id="empty-state" class="empty-state" hidden>
+              <div class="empty-icon" aria-hidden="true">₹</div>
+              <h3>No loans yet</h3>
+              <p>Add your first loan to start tracking principal, pledged gold, interest, and payments.</p>
+              <button class="button button-primary" id="empty-add-button" type="button">Add a loan</button>
+            </div>
+            <p id="no-results" class="no-results" hidden>No loans match your search.</p>
+          </section>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <span>Private owner login · Data stored in your Supabase database.</span>
+        <span>Export and back up your database regularly.</span>
+      </footer>
+    </div>
+
+    <dialog id="account-dialog" class="dialog">
+      <form id="account-form" class="dialog-content">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">NEW LOAN</p>
+            <h2>Add loan</h2>
+          </div>
+          <button class="icon-button" type="button" data-close="account-dialog" aria-label="Close">×</button>
+        </div>
+        <label class="field">
+          <span>Borrower name</span>
+          <input name="name" type="text" maxlength="80" autocomplete="name" required />
+        </label>
+        <label class="field">
+          <span>Phone number <small>Optional</small></span>
+          <input name="phone" type="tel" maxlength="30" autocomplete="tel" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Principal (₹)</span>
+            <input name="principal" type="number" min="0.01" step="0.01" inputmode="decimal" required />
+          </label>
+          <label class="field">
+            <span>Annual interest (%)</span>
+            <input name="annualRate" type="number" min="0" max="1000" step="0.01" inputmode="decimal" required />
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>Compounding</span>
+            <select name="compounding">
+              <option value="monthly">Monthly</option>
+              <option value="yearly">Yearly</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Start date</span>
+            <input name="startDate" type="date" required />
+          </label>
+        </div>
+        <p class="form-hint">Interest is compounded at the selected frequency, using the annual rate.</p>
+        <h3 class="form-section-title">Gold collateral</h3>
+        <label class="field">
+          <span>Item description</span>
+          <input name="itemType" type="text" maxlength="80" placeholder="For example, necklace" required />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Gross weight (g)</span>
+            <input name="grossWeight" type="number" min="0.001" step="0.001" inputmode="decimal" required />
+          </label>
+          <label class="field">
+            <span>Net gold weight (g)</span>
+            <input name="netWeight" type="number" min="0.001" step="0.001" inputmode="decimal" required />
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>Purity / karat</span>
+            <input name="purity" type="text" maxlength="40" placeholder="For example, 22K" required />
+          </label>
+          <label class="field">
+            <span>Assessed value (₹)</span>
+            <input name="assessedValue" type="number" min="0.01" step="0.01" inputmode="decimal" required />
+          </label>
+        </div>
+        <label class="field">
+          <span>Valuation date</span>
+          <input name="valuationDate" type="date" required />
+        </label>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-close="account-dialog">Cancel</button>
+          <button class="button button-primary" type="submit">Save loan</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="details-dialog" class="dialog dialog-wide">
+      <div id="details-content" class="dialog-content"></div>
+    </dialog>
+
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>
