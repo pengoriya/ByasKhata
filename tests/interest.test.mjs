@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBalance } from "../interest.mjs";
+import { calculateBalance, calculateInterestEarned } from "../interest.mjs";
 
 const dayAfterYearStart = "2025-01-01";
 const oneYearLater = "2026-01-01";
@@ -39,6 +39,18 @@ test("compounds interest on the remaining balance after a payment", () => {
   }, "2026-01-01");
 
   assert.equal(result, 5907.68);
+});
+
+test("counts interest already collected in payments as earned interest", () => {
+  const result = calculateInterestEarned({
+    principal: 10000,
+    annualRate: 12,
+    compounding: "yearly",
+    startDate: "2025-01-01",
+    payments: [{ amount: 5000, date: "2025-07-02" }],
+  }, "2026-01-01");
+
+  assert.equal(result, 907.68);
 });
 
 test("does not apply payments dated after the calculation date", () => {

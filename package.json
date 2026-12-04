@@ -10,7 +10,8 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.57.4"
+    "@supabase/supabase-js": "^2.57.4",
+    "jspdf": "^4.2.1"
   },
   "devDependencies": {
     "vite": "^6.3.5"

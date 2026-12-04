@@ -81,6 +81,15 @@ export function calculateBalance(account, asOf = new Date()) {
   return roundMoney(Math.max(0, balance));
 }
 
+export function calculateInterestEarned(account, asOf = new Date()) {
+  const endDate = toDateKey(asOf);
+  const payments = (account.payments ?? [])
+    .filter((payment) => payment.date <= endDate)
+    .reduce((total, payment) => total + Number(payment.amount), 0);
+  const balance = calculateBalance(account, endDate);
+  return roundMoney(Math.max(0, balance + payments - Number(account.principal)));
+}
+
 export function todayDateString() {
   return toDateKey(new Date());
 }

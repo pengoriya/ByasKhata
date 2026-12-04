@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f5f6f2" />
     <meta
       name="description"
-      content="A private, cloud-backed ledger for gold-backed loans, collateral, and compound interest."
+      content="A local ledger demo for gold-backed loans, collateral, and compound interest."
     />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -23,36 +23,11 @@
         <div class="topbar-actions">
           <button class="button button-quiet" id="template-button" type="button">CSV template</button>
           <button class="button button-quiet" id="import-button" type="button">Import CSV</button>
-          <button class="button button-quiet" id="sign-out-button" type="button" hidden>Sign out</button>
           <input id="import-file" type="file" accept="text/csv,.csv" hidden />
         </div>
       </header>
 
       <main>
-        <section id="login-panel" class="login-panel" hidden>
-          <p class="eyebrow">PRIVATE BUSINESS LEDGER</p>
-          <h1>Sign in to your ledger.</h1>
-          <p class="intro-copy">Use the owner account created for your Supabase project.</p>
-          <div id="login-notice" class="notice" role="status" aria-live="polite" hidden></div>
-          <form id="login-form" class="login-form">
-            <label class="field">
-              <span>Email</span>
-              <input name="email" type="email" autocomplete="username" required />
-            </label>
-            <label class="field">
-              <span>Password</span>
-              <input name="password" type="password" autocomplete="current-password" required />
-            </label>
-            <button class="button button-primary" type="submit">Sign in</button>
-          </form>
-        </section>
-
-        <section id="setup-panel" class="login-panel" hidden>
-          <p class="eyebrow">SETUP REQUIRED</p>
-          <h1>Connect your private ledger.</h1>
-          <p class="intro-copy">Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your local environment and deployment settings, then rebuild the app.</p>
-        </section>
-
         <div id="app-content" hidden>
           <section class="intro">
             <div>
@@ -84,35 +59,82 @@
               <span class="summary-label">Total outstanding</span>
               <strong id="summary-outstanding">₹0.00</strong>
             </article>
+            <article class="summary-card">
+              <span class="summary-label">Interest earned</span>
+              <strong id="summary-interest">₹0.00</strong>
+            </article>
+          </section>
+
+          <section class="daily-section" aria-labelledby="daily-heading">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">LENDING ACTIVITY</p>
+                <h2 id="daily-heading">Daily lending</h2>
+              </div>
+              <label class="field daily-date-filter">
+                <span>Issue date</span>
+                <input id="daily-date" type="date" />
+              </label>
+            </div>
+            <div class="daily-summary">
+              <div>
+                <span class="summary-label">Principal issued</span>
+                <strong id="daily-principal">₹0.00</strong>
+              </div>
+              <span id="daily-count">0 loans</span>
+            </div>
+            <div id="daily-list" class="daily-list"></div>
+            <p id="daily-empty" class="daily-empty" hidden>No loans were issued on this date.</p>
           </section>
 
           <section class="accounts-section">
             <div class="section-heading">
               <div>
                 <p class="eyebrow">YOUR LEDGER</p>
-                <h2>Loans</h2>
+                <h2>Consumers</h2>
               </div>
               <label class="search-wrap">
-                <span class="visually-hidden">Search loans</span>
+                <span class="visually-hidden">Search consumers</span>
                 <span class="search-icon" aria-hidden="true">⌕</span>
-                <input id="search-input" type="search" placeholder="Search loans" />
+                <input id="search-input" type="search" placeholder="Search consumers" />
               </label>
             </div>
-            <div id="account-list" class="account-list"></div>
+            <div id="account-table-wrap" class="table-wrap">
+              <table class="consumer-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Consumer</th>
+                    <th scope="col">Principal / outstanding</th>
+                    <th scope="col">Loans</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="account-list"></tbody>
+              </table>
+            </div>
+            <nav id="consumer-pagination" class="pagination" aria-label="Consumer pages" hidden>
+              <span id="pagination-summary" class="pagination-summary"></span>
+              <div class="pagination-actions">
+                <button id="page-previous" class="button button-quiet" type="button">Previous</button>
+                <span id="page-indicator" aria-live="polite"></span>
+                <button id="page-next" class="button button-quiet" type="button">Next</button>
+              </div>
+            </nav>
             <div id="empty-state" class="empty-state" hidden>
               <div class="empty-icon" aria-hidden="true">₹</div>
-              <h3>No loans yet</h3>
-              <p>Add your first loan to start tracking principal, pledged gold, interest, and payments.</p>
+              <h3>No consumers yet</h3>
+              <p>Add your first loan to start tracking consumers, pledged gold, interest, and payments.</p>
               <button class="button button-primary" id="empty-add-button" type="button">Add a loan</button>
             </div>
-            <p id="no-results" class="no-results" hidden>No loans match your search.</p>
+            <p id="no-results" class="no-results" hidden>No consumers match your search.</p>
           </section>
         </div>
+        <section id="consumer-detail-page" class="consumer-detail-page" hidden></section>
       </main>
 
       <footer class="footer">
-        <span>Private owner login · Data stored in your Supabase database.</span>
-        <span>Export and back up your database regularly.</span>
+        <span>Local mode · Records are saved in this browser only.</span>
+        <span>CSV import and template download are available.</span>
       </footer>
     </div>
 
@@ -125,6 +147,12 @@
           </div>
           <button class="icon-button" type="button" data-close="account-dialog" aria-label="Close">×</button>
         </div>
+        <label class="field">
+          <span>Consumer record</span>
+          <select id="consumer-select" name="consumer">
+            <option value="">New consumer</option>
+          </select>
+        </label>
         <label class="field">
           <span>Borrower name</span>
           <input name="name" type="text" maxlength="80" autocomplete="name" required />
