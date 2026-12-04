@@ -214,6 +214,17 @@
           <span>Valuation date</span>
           <input name="valuationDate" type="date" required />
         </label>
+        <div class="field">
+          <span>Consumer slip photos <small>Optional · up to 5</small></span>
+          <div class="slip-photo-actions">
+            <button id="choose-slip-photos" class="button button-quiet" type="button">Choose photos</button>
+            <button id="capture-slip-photo" class="button button-primary" type="button">Take photo</button>
+          </div>
+          <input id="slip-photo-files" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden />
+          <input id="slip-photo-camera" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden />
+          <div id="slip-photo-queue" class="slip-photo-queue" aria-live="polite"></div>
+        </div>
+        <p class="form-hint">Each capture or selection is added to the list. Photos are resized and saved with the loan in this browser.</p>
         <div class="dialog-actions">
           <button class="button button-quiet" type="button" data-close="account-dialog">Cancel</button>
           <button class="button button-primary" type="submit">Save loan</button>

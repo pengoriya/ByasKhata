@@ -15,6 +15,9 @@ const consumerDetailPage = document.querySelector("#consumer-detail-page");
 const consumerSelect = document.querySelector("#consumer-select");
 const dailyDate = document.querySelector("#daily-date");
 const dailyList = document.querySelector("#daily-list");
+const slipPhotoFiles = document.querySelector("#slip-photo-files");
+const slipPhotoCamera = document.querySelector("#slip-photo-camera");
+const slipPhotoQueue = document.querySelector("#slip-photo-queue");
 const notice = document.querySelector("#notice");
 const appContent = document.querySelector("#app-content");
 const importFile = document.querySelector("#import-file");
@@ -23,6 +26,8 @@ let loans = readStoredLoans();
 let currentLoanId = null;
 let currentConsumerPage = 1;
 let noticeTimer;
+let selectedSlipFiles = [];
+let slipPhotoPreviewUrls = [];
 const consumersPerPage = 25;
 
 const currency = new Intl.NumberFormat("en-IN", {
@@ -69,10 +74,136 @@ function readStoredLoans() {
 function persistLoans() {
   try {
     window.localStorage.setItem(storageKey, JSON.stringify(loans));
+    return true;
   } catch (error) {
     console.error("Could not save the local ledger.", error);
     showNotice("Could not save this record in browser storage. Check available storage space.");
+    return false;
   }
+}
+
+async function readSlipPhoto(file) {
+  if (!file || file.size === 0) {
+    return null;
+  }
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Choose a JPEG, PNG, or WebP photo.");
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error("The slip photo must be smaller than 10 MB.");
+  }
+
+  const image = await createImageBitmap(file);
+  try {
+    if (image.width * image.height > 40_000_000) {
+      throw new Error("The slip photo dimensions are too large.");
+    }
+
+    const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    const context = canvas.getContext("2d", { alpha: false });
+    if (!context) {
+      throw new Error("Could not process the slip photo in this browser.");
+    }
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const photo = canvas.toDataURL("image/jpeg", 0.82);
+    if (photo.length > 1_400_000) {
+      throw new Error("The processed slip photo is too large. Choose a smaller image.");
+    }
+    return photo;
+  } finally {
+    image.close();
+  }
+}
+
+async function readSlipPhotos(files) {
+  const selectedFiles = Array.from(files ?? []).filter((file) => file.size > 0);
+  if (selectedFiles.length === 0) {
+    return [];
+  }
+  if (selectedFiles.length > 5) {
+    throw new Error("Choose no more than 5 slip photos.");
+  }
+
+  const photos = [];
+  let totalSize = 0;
+  for (const file of selectedFiles) {
+    const photo = await readSlipPhoto(file);
+    if (!photo) {
+      throw new Error("One of the selected slip photos is empty.");
+    }
+    totalSize += photo.length;
+    if (totalSize > 3 * 1024 * 1024) {
+      throw new Error("The resized slip photos together must be smaller than 3 MB.");
+    }
+    photos.push(photo);
+  }
+  return photos;
+}
+
+function appendSlipPhotos(container, photos) {
+  const validPhotos = (Array.isArray(photos) ? photos : [photos])
+    .filter((photo) => photo?.startsWith("data:image/jpeg;base64,"));
+  if (validPhotos.length === 0) {
+    container.append(makeElement("p", "record-empty", "No slip photo uploaded."));
+    return;
+  }
+  const gallery = makeElement("div", "slip-photo-gallery");
+  validPhotos.forEach((photo, index) => {
+    const image = makeElement("img", "slip-photo");
+    image.src = photo;
+    image.alt = `Consumer loan slip photo ${index + 1}`;
+    const link = makeElement("a", "slip-photo-link", `Open photo ${index + 1}`);
+    link.href = photo;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const item = makeElement("div", "slip-photo-item");
+    item.append(image, link);
+    gallery.append(item);
+  });
+  container.append(gallery);
+}
+
+function renderSlipPhotoQueue() {
+  for (const url of slipPhotoPreviewUrls) {
+    URL.revokeObjectURL(url);
+  }
+  slipPhotoPreviewUrls = [];
+  slipPhotoQueue.replaceChildren();
+
+  selectedSlipFiles.forEach((file, index) => {
+    const url = URL.createObjectURL(file);
+    slipPhotoPreviewUrls.push(url);
+    const item = makeElement("div", "slip-photo-queue-item");
+    const preview = makeElement("img", "slip-photo-queue-preview");
+    preview.src = url;
+    preview.alt = `Selected slip photo ${index + 1}`;
+    const name = makeElement("span", "slip-photo-queue-name", file.name || `Photo ${index + 1}`);
+    const remove = makeElement("button", "button button-quiet slip-photo-remove", "Remove");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove slip photo ${index + 1}`);
+    remove.addEventListener("click", () => {
+      selectedSlipFiles.splice(index, 1);
+      renderSlipPhotoQueue();
+    });
+    item.append(preview, name, remove);
+    slipPhotoQueue.append(item);
+  });
+  if (selectedSlipFiles.length > 0) {
+    slipPhotoQueue.prepend(makeElement("p", "slip-photo-count", `${selectedSlipFiles.length} of 5 photos selected`));
+  }
+}
+
+function addSlipPhotoFiles(files) {
+  const additions = Array.from(files ?? []).filter((file) => file.size > 0);
+  if (selectedSlipFiles.length + additions.length > 5) {
+    showNotice("You can add up to 5 slip photos. Remove a photo before adding more.");
+    return;
+  }
+  selectedSlipFiles.push(...additions);
+  renderSlipPhotoQueue();
 }
 
 function showNotice(message) {
@@ -268,6 +399,10 @@ function renderConsumerDetailPage() {
       facts.append(fact);
     }
 
+    const slipSection = makeElement("section", "consumer-record-section");
+    slipSection.append(makeElement("h4", "", "Consumer slip"));
+    appendSlipPhotos(slipSection, loan.slip_photos ?? loan.slip_photo);
+
     const collateralSection = makeElement("section", "consumer-record-section");
     collateralSection.append(makeElement("h4", "", "Collateral"));
     const collateralItems = loan.collateral_items ?? [];
@@ -301,7 +436,7 @@ function renderConsumerDetailPage() {
     const manageButton = makeElement("button", "button button-quiet", "View loan details");
     manageButton.type = "button";
     manageButton.addEventListener("click", () => openDetails(loan.id));
-    record.append(recordHeading, facts, collateralSection, paymentSection, manageButton);
+    record.append(recordHeading, facts, slipSection, collateralSection, paymentSection, manageButton);
     loanRecords.append(record);
   });
 
@@ -414,6 +549,8 @@ function downloadConsumerPdf(consumer) {
 
 function openLoanDialog() {
   accountForm.reset();
+  selectedSlipFiles = [];
+  renderSlipPhotoQueue();
   const newConsumerOption = makeElement("option", "", "New consumer");
   newConsumerOption.value = "";
   consumerSelect.replaceChildren(newConsumerOption);
@@ -554,6 +691,10 @@ function renderDetails(loan) {
     meta.append(makeElement("span", "loan-status", `Paid in full ${formatDate(loan.closed_date)}`));
   }
 
+  const slipSection = makeElement("section", "payment-section");
+  slipSection.append(makeElement("h3", "", "Consumer slip"));
+  appendSlipPhotos(slipSection, loan.slip_photos ?? loan.slip_photo);
+
   const collateralSection = makeElement("section", "payment-section");
   collateralSection.append(makeElement("h3", "", "Pledged gold"));
   const collateralList = makeElement("ul", "history-list");
@@ -655,7 +796,7 @@ function renderDetails(loan) {
   doneButton.addEventListener("click", () => detailsDialog.close());
   footer.append(deleteButton, doneButton);
 
-  detailsContent.append(heading, metrics, meta, collateralSection, paymentSection, historyTitle, history, footer);
+  detailsContent.append(heading, metrics, meta, slipSection, collateralSection, paymentSection, historyTitle, history, footer);
   detailsContent.append(makeElement("p", "form-hint", "*Estimated using the selected compound frequency and actual elapsed days."));
 }
 
@@ -767,7 +908,10 @@ async function createLoanWithCollateral(loanData, collateralItems) {
     payments: [],
   };
   loans.push(loan);
-  persistLoans();
+  if (!persistLoans()) {
+    loans.pop();
+    throw new Error("The loan could not be saved in browser storage.");
+  }
   return loan;
 }
 
@@ -849,8 +993,17 @@ accountForm.addEventListener("submit", async (event) => {
     showNotice(describeError(error));
     return;
   }
+
+  let slipPhotos;
   try {
-    await createLoanWithCollateral(loan, [collateral]);
+    slipPhotos = await readSlipPhotos(selectedSlipFiles);
+  } catch (error) {
+    showNotice(describeError(error));
+    return;
+  }
+
+  try {
+    await createLoanWithCollateral({ ...loan, slip_photos: slipPhotos }, [collateral]);
   } catch (error) {
     console.error("Could not save loan.", error);
     showNotice(`Could not save loan: ${describeError(error)}`);
@@ -865,6 +1018,15 @@ accountForm.addEventListener("submit", async (event) => {
     showNotice("Loan was saved, but the ledger could not be refreshed. Reload the page to see it.");
   }
 });
+
+document.querySelector("#choose-slip-photos").addEventListener("click", () => slipPhotoFiles.click());
+document.querySelector("#capture-slip-photo").addEventListener("click", () => slipPhotoCamera.click());
+for (const input of [slipPhotoFiles, slipPhotoCamera]) {
+  input.addEventListener("change", () => {
+    addSlipPhotoFiles(input.files);
+    input.value = "";
+  });
+}
 
 document.querySelector("#add-account-button").addEventListener("click", openLoanDialog);
 document.querySelector("#empty-add-button").addEventListener("click", openLoanDialog);

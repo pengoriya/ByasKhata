@@ -25,7 +25,7 @@ The repository does not contain project credentials and cannot deploy until you 
 
 ## Loan and gold records
 
-Each loan stores a borrower, principal, annual rate, monthly or yearly compounding, and start date. Each pledged gold item stores a description, gross and net weight in grams, purity/karat, assessed value, and valuation date. Assessed value is entered manually; there is no live gold-price feed or automatic loan-to-value rule. Payments are recorded by date and amount. Additional pledged items can be added from loan details.
+Each loan stores a borrower, principal, annual rate, monthly or yearly compounding, and start date. Up to five optional consumer slip photos can be attached when creating a loan. On mobile, use **Take photo** to capture directly with the camera; each capture is added to a preview list alongside photos selected with **Choose photos**. Photos are resized and stored with the loan in this browser, and are available from the consumer history and loan details. Each pledged gold item stores a description, gross and net weight in grams, purity/karat, assessed value, and valuation date. Assessed value is entered manually; there is no live gold-price feed or automatic loan-to-value rule. Payments are recorded by date and amount. Additional pledged items can be added from loan details.
 
 Interest is estimated using the existing compound-interest calculation and actual elapsed days in each calendar year (365 or 366 days). Payments reduce the outstanding balance on their recorded dates. Confirm the calculation and lending terms with your accountant or legal adviser before relying on them for customer statements; this app does not calculate late fees or legal/compliance requirements.
 
