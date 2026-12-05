@@ -90,6 +90,24 @@ export function calculateInterestEarned(account, asOf = new Date()) {
   return roundMoney(Math.max(0, balance + payments - Number(account.principal)));
 }
 
+export function staysWithinBalance(account, candidatePayment) {
+  const payments = [...(account.payments ?? []), candidatePayment]
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const recordedPayments = [];
+
+  for (const payment of payments) {
+    const availableBalance = calculateBalance(
+      { ...account, payments: recordedPayments },
+      payment.date,
+    );
+    if (Number(payment.amount) > availableBalance + 0.005) {
+      return false;
+    }
+    recordedPayments.push(payment);
+  }
+  return true;
+}
+
 export function todayDateString() {
   return toDateKey(new Date());
 }

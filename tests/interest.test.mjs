@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateBalance, calculateInterestEarned } from "../interest.mjs";
+import { calculateBalance, calculateInterestEarned, staysWithinBalance } from "../interest.mjs";
 
 const dayAfterYearStart = "2025-01-01";
 const oneYearLater = "2026-01-01";
@@ -63,4 +63,31 @@ test("does not apply payments dated after the calculation date", () => {
   }, "2025-05-01");
 
   assert.equal(result, 10000);
+});
+
+test("allows repayment up to the outstanding balance including accrued interest", () => {
+  const account = {
+    principal: 1000,
+    annualRate: 120,
+    compounding: "monthly",
+    startDate: "2026-01-01",
+    payments: [],
+  };
+
+  const outstanding = calculateBalance(account, "2026-02-01");
+  assert.equal(staysWithinBalance(account, { amount: outstanding, date: "2026-02-01" }), true);
+  assert.equal(staysWithinBalance(account, { amount: outstanding + 0.01, date: "2026-02-01" }), false);
+});
+
+test("rejects a backdated repayment that would make a later repayment exceed the balance", () => {
+  const account = {
+    principal: 1000,
+    annualRate: 0,
+    compounding: "monthly",
+    startDate: "2026-01-01",
+    payments: [{ amount: 500, date: "2026-02-01" }],
+  };
+
+  assert.equal(staysWithinBalance(account, { amount: 500, date: "2026-01-15" }), true);
+  assert.equal(staysWithinBalance(account, { amount: 501, date: "2026-01-15" }), false);
 });

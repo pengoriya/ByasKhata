@@ -243,6 +243,11 @@ h1 {
   color: var(--green);
 }
 
+.consumer-summary-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 36px;
+}
+
 .daily-section {
   margin-bottom: 42px;
 }
@@ -385,7 +390,7 @@ h1 {
 }
 
 .table-wrap {
-  overflow-x: auto;
+  overflow-x: hidden;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
@@ -394,7 +399,7 @@ h1 {
 
 .consumer-table {
   width: 100%;
-  min-width: 620px;
+  table-layout: auto;
   border-collapse: collapse;
   text-align: left;
 }
@@ -519,34 +524,42 @@ h1 {
 }
 
 .consumer-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
   flex: 0 0 auto;
 }
 
-.consumer-page-summary {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 38px;
+.consumer-action-got,
+.consumer-action-gave {
+  min-height: 38px;
 }
 
-.consumer-summary-card {
-  display: grid;
-  gap: 8px;
-  padding: 17px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+.consumer-action-got {
+  color: #176b4a;
+  border-color: #cfe4d5;
+  background: #edf7ef;
 }
 
-.consumer-summary-card span {
-  color: var(--muted);
-  font-size: 11px;
+.consumer-action-got:hover {
+  background: #e1f1e5;
 }
 
-.consumer-summary-card strong {
-  font-family: "Manrope", sans-serif;
-  font-size: 18px;
-  overflow-wrap: anywhere;
+.consumer-action-got:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  transform: none;
+}
+
+.consumer-action-gave {
+  color: #a23a35;
+  border-color: #ead4d2;
+  background: #fbf0ef;
+}
+
+.consumer-action-gave:hover {
+  background: #f7e5e3;
 }
 
 .consumer-loans-heading {
@@ -562,66 +575,173 @@ h1 {
   font-size: 22px;
 }
 
-.consumer-record-list {
-  display: grid;
-  gap: 14px;
-}
-
-.consumer-record {
-  padding: 20px;
+.consumer-loan-table-wrap {
+  overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--surface);
   box-shadow: var(--shadow);
 }
 
-.consumer-record-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.consumer-record-heading h3 {
-  margin: 0;
-  font-size: 16px;
-}
-
-.consumer-record-facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  padding-bottom: 17px;
-  margin: 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.consumer-record-fact {
+.consumer-loan-table {
+  width: 100%;
   min-width: 0;
+  border-collapse: collapse;
+  text-align: left;
 }
 
-.consumer-record-fact dt {
+.consumer-loan-table th,
+.consumer-loan-table td {
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  vertical-align: top;
+}
+
+.consumer-loan-table th {
+  color: var(--muted);
+  background: #f8faf7;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+}
+
+.consumer-loan-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.transaction-total-heading {
+  min-width: 120px;
+}
+
+.transaction-total-heading strong {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.transaction-total-given strong {
+  color: #a23a35;
+}
+
+.transaction-total-got strong {
+  color: var(--green);
+}
+
+.transaction-date {
+  width: 36%;
+}
+
+.transaction-date strong,
+.transaction-date span {
+  display: block;
+}
+
+.transaction-date strong {
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.transaction-date span,
+.transaction-no-image {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.transaction-amount {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.transaction-amount:hover {
+  text-decoration: underline;
+}
+
+.transaction-amount:focus-visible,
+.transaction-image-button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+
+.transaction-amount-given {
+  color: #a23a35;
+}
+
+.transaction-amount-got {
+  color: var(--green);
+}
+
+.transaction-image-button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--green);
+  background: #f8faf7;
+  font-size: 18px;
+}
+
+.consumer-loan-table th:last-child,
+.consumer-loan-table td:last-child {
+  width: 42px;
+  padding-right: 8px;
+  padding-left: 8px;
+  text-align: center;
+}
+
+.consumer-loan-table td:nth-child(2),
+.consumer-loan-table td:nth-child(3) {
+  width: 26%;
+}
+
+.transaction-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 18px;
+}
+
+.transaction-detail-fact {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fbfcfa;
+}
+
+.transaction-detail-fact dt {
   margin-bottom: 5px;
   color: var(--muted);
   font-size: 10px;
 }
 
-.consumer-record-fact dd {
+.transaction-detail-fact dd {
   margin: 0;
   font-size: 12px;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.consumer-record-section {
-  margin: 16px 0;
+.repayment-loan-choices {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
 }
 
-.consumer-record-section h4 {
-  margin: 0 0 8px;
-  font-family: "Manrope", sans-serif;
-  font-size: 12px;
+.repayment-loan-choice {
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .record-list {
@@ -637,12 +757,6 @@ h1 {
 .record-empty {
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
-}
-
-.consumer-record > .button {
-  min-height: 35px;
-  padding: 0 12px;
   font-size: 11px;
 }
 
@@ -1036,13 +1150,43 @@ h1 {
 
 .payment-form {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 9px;
 }
 
 .payment-form .field {
-  flex: 1;
+  flex: 1 1 160px;
   margin-bottom: 0;
+}
+
+.payment-slip-picker {
+  display: grid;
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: 8px;
+}
+
+.payment-slip-label {
+  color: #59665d;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.payment-slip-queue {
+  display: grid;
+  gap: 6px;
+}
+
+.payment-slip-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
 }
 
 .history-heading {
@@ -1066,7 +1210,9 @@ h1 {
 }
 
 .history-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
@@ -1080,6 +1226,11 @@ h1 {
 
 .history-item span {
   color: var(--muted);
+}
+
+.history-item .slip-photo-gallery {
+  grid-column: 1 / -1;
+  margin-top: 5px;
 }
 
 .history-empty {
@@ -1204,6 +1355,14 @@ h1 {
     margin-bottom: 35px;
   }
 
+  .consumer-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .consumer-summary-grid .summary-card {
+    min-width: 0;
+  }
+
   .summary-card {
     min-height: 90px;
     gap: 9px;
@@ -1242,25 +1401,97 @@ h1 {
     text-align: left;
   }
 
+  .consumer-table {
+    table-layout: fixed;
+  }
+
+  .consumer-table th,
+  .consumer-table td {
+    padding: 11px 8px;
+  }
+
+  .consumer-table th:nth-child(1),
+  .consumer-table td:nth-child(1) {
+    width: 32%;
+  }
+
+  .consumer-table th:nth-child(2),
+  .consumer-table td:nth-child(2) {
+    width: 48%;
+  }
+
+  .consumer-table th:nth-child(3),
+  .consumer-table td:nth-child(3) {
+    width: 20%;
+  }
+
+  .table-view-button {
+    width: 100%;
+    min-height: 32px;
+    padding: 0 6px;
+  }
+
   .consumer-page-heading {
     align-items: flex-start;
     flex-direction: column;
   }
 
-  .consumer-page-summary {
-    gap: 8px;
+  .transaction-detail-facts {
+    grid-template-columns: 1fr;
   }
 
-  .consumer-summary-card {
-    padding: 13px;
+  .consumer-loan-table {
+    table-layout: fixed;
   }
 
-  .consumer-record {
-    padding: 15px;
+  .consumer-loan-table th,
+  .consumer-loan-table td {
+    padding: 9px 5px;
+    font-size: 10px;
   }
 
-  .consumer-record-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .consumer-loan-table th {
+    font-size: 8px;
+    letter-spacing: 0;
+  }
+
+  .transaction-total-heading {
+    min-width: 0;
+  }
+
+  .transaction-total-heading strong {
+    font-size: 10px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .transaction-date {
+    width: 36%;
+  }
+
+  .transaction-date strong {
+    font-size: 10px;
+  }
+
+  .transaction-date span {
+    font-size: 9px;
+  }
+
+  .transaction-amount {
+    font-size: 10px;
+  }
+
+  .consumer-loan-table th:last-child,
+  .consumer-loan-table td:last-child {
+    width: 34px;
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .transaction-image-button {
+    width: 26px;
+    height: 26px;
+    font-size: 15px;
   }
 
   .pagination {
@@ -1289,14 +1520,6 @@ h1 {
   .topbar-actions .button {
     padding: 0 7px;
     font-size: 9px;
-  }
-
-  .consumer-page-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .consumer-summary-card:last-child {
-    grid-column: 1 / -1;
   }
 
   .dialog-content {

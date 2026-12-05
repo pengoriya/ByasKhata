@@ -1,9 +1,16 @@
 import { jsPDF } from "jspdf";
-import { calculateBalance, calculateInterestEarned, roundCurrency, todayDateString } from "./interest.mjs";
+import {
+  calculateBalance,
+  calculateInterestEarned,
+  roundCurrency,
+  staysWithinBalance,
+  todayDateString,
+} from "./interest.mjs";
 import { makeLoanCsvTemplate, parseLoanCsv } from "./loans-csv.mjs";
 import { groupLoansByConsumer, paginateConsumers } from "./consumers.mjs";
 import { getDailyLending } from "./lending-activity.mjs";
 import { closeLoanIfSettled } from "./loan-status.mjs";
+import { buildConsumerTransactions, formatElapsedDuration } from "./transactions.mjs";
 
 const accountDialog = document.querySelector("#account-dialog");
 const accountForm = document.querySelector("#account-form");
@@ -166,6 +173,11 @@ function appendSlipPhotos(container, photos) {
   container.append(gallery);
 }
 
+function hasSlipPhotos(photos) {
+  return (Array.isArray(photos) ? photos : [photos])
+    .some((photo) => photo?.startsWith("data:image/jpeg;base64,"));
+}
+
 function renderSlipPhotoQueue() {
   for (const url of slipPhotoPreviewUrls) {
     URL.revokeObjectURL(url);
@@ -310,18 +322,19 @@ function renderConsumerRow(consumer) {
   );
   const principal = consumer.loans.reduce((total, loan) => total + Number(loan.principal), 0);
   const outstanding = consumer.loans.reduce((total, loan) => total + loanBalance(loan), 0);
+  const interestEarned = consumer.loans.reduce((total, loan) => total + loanInterestEarned(loan), 0);
   const amount = makeElement("td", "consumer-table-amount");
   amount.append(
     makeElement("span", "", `Principal ${formatCurrency(principal)}`),
     makeElement("strong", "", `Outstanding ${formatCurrency(outstanding)}`),
+    makeElement("span", "", `Interest earned ${formatCurrency(interestEarned)}`),
   );
-  const count = makeElement("td", "", `${consumer.loans.length} ${consumer.loans.length === 1 ? "loan" : "loans"}`);
   const action = document.createElement("td");
   const viewLink = makeElement("a", "button button-quiet table-view-button", "View");
   viewLink.href = `./?consumer=${encodeURIComponent(consumer.key)}`;
   viewLink.setAttribute("aria-label", `View all loans for ${consumer.borrower_name}`);
   action.append(viewLink);
-  row.append(identity, amount, count, action);
+  row.append(identity, amount, action);
   return row;
 }
 
@@ -351,96 +364,233 @@ function renderConsumerDetailPage() {
   const pdfButton = makeElement("button", "button button-primary", "Download PDF");
   pdfButton.type = "button";
   pdfButton.addEventListener("click", () => downloadConsumerPdf(consumer));
-  actions.append(pdfButton);
+  const gotButton = makeElement("button", "button consumer-action-got", "You got");
+  gotButton.type = "button";
+  gotButton.setAttribute("aria-label", `Record a repayment from ${consumer.borrower_name}`);
+  const activeLoans = consumer.loans.filter((loan) => !loan.closed_date);
+  gotButton.disabled = activeLoans.length === 0;
+  gotButton.title = activeLoans.length === 0 ? "This consumer has no active loans" : "Record a repayment";
+  gotButton.addEventListener("click", () => openConsumerPaymentFlow(consumer));
+  const gaveButton = makeElement("button", "button consumer-action-gave", "You gave");
+  gaveButton.type = "button";
+  gaveButton.setAttribute("aria-label", `Give another loan to ${consumer.borrower_name}`);
+  gaveButton.addEventListener("click", () => openLoanDialog(consumer.key));
+  actions.append(gotButton, gaveButton, pdfButton);
   heading.append(title, actions);
 
-  const principalTotal = consumer.loans.reduce((total, loan) => total + Number(loan.principal), 0);
-  const outstandingTotal = consumer.loans.reduce((total, loan) => total + loanBalance(loan), 0);
-  const summary = makeElement("div", "consumer-page-summary");
-  for (const [label, value] of [
-    ["Loans", String(consumer.loans.length)],
-    ["Total principal", formatCurrency(principalTotal)],
-    ["Total outstanding", formatCurrency(outstandingTotal)],
-  ]) {
-    const metric = makeElement("article", "consumer-summary-card");
-    metric.append(makeElement("span", "", label), makeElement("strong", "", value));
-    summary.append(metric);
-  }
+  const totalPrincipal = consumer.loans.reduce((total, loan) => total + Number(loan.principal), 0);
+  const totalOutstanding = consumer.loans.reduce((total, loan) => total + loanBalance(loan), 0);
+  const totalInterestEarned = consumer.loans.reduce((total, loan) => total + loanInterestEarned(loan), 0);
+  const summary = makeElement("section", "summary-grid consumer-summary-grid");
+  summary.setAttribute("aria-label", "Consumer totals");
+
+  const principalCard = makeElement("article", "summary-card");
+  principalCard.append(
+    makeElement("span", "summary-label", "Total principal"),
+    makeElement("strong", "", formatCurrency(totalPrincipal)),
+  );
+  const outstandingCard = makeElement("article", "summary-card summary-card-accent");
+  outstandingCard.append(
+    makeElement("span", "summary-label", "Total outstanding"),
+    makeElement("strong", "", formatCurrency(totalOutstanding)),
+  );
+  const interestCard = makeElement("article", "summary-card");
+  interestCard.append(
+    makeElement("span", "summary-label", "Interest earned"),
+    makeElement("strong", "", formatCurrency(totalInterestEarned)),
+  );
+  summary.append(principalCard, outstandingCard, interestCard);
 
   const loansHeading = makeElement("div", "consumer-loans-heading");
   loansHeading.append(
-    makeElement("div", "eyebrow", "FULL HISTORY"),
-    makeElement("h2", "", "Loan records"),
+    makeElement("div", "eyebrow", "TRANSACTION HISTORY"),
+    makeElement("h2", "", "All transactions"),
   );
-  const loanRecords = makeElement("div", "consumer-record-list");
-  const sortedLoans = consumer.loans.slice().sort((a, b) => b.start_date.localeCompare(a.start_date));
-  sortedLoans.forEach((loan, index) => {
-    const record = makeElement("article", "consumer-record");
-    const recordHeading = makeElement("div", "consumer-record-heading");
-    recordHeading.append(
-      makeElement("h3", "", `Loan ${sortedLoans.length - index}`),
-      makeElement("span", loan.closed_date ? "loan-status" : "loan-status loan-status-active",
-        loan.closed_date ? `Closed ${formatDate(loan.closed_date)}` : "Active"),
+  const tableWrap = makeElement("div", "consumer-loan-table-wrap");
+  const table = makeElement("table", "consumer-loan-table");
+  const tableHead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  const transactions = buildConsumerTransactions(consumer.loans);
+  const totalGiven = transactions
+    .filter((transaction) => transaction.type === "given")
+    .reduce((total, transaction) => total + transaction.amount, 0);
+  const totalGot = transactions
+    .filter((transaction) => transaction.type === "got")
+    .reduce((total, transaction) => total + transaction.amount, 0);
+  const headers = [
+    ["Date / duration", ""],
+    ["You gave", formatCurrency(totalGiven), "transaction-total-given"],
+    ["You got", formatCurrency(totalGot), "transaction-total-got"],
+    ["Image", ""],
+  ];
+  for (const [label, total, totalClass] of headers) {
+    const header = makeElement("th", total ? `transaction-total-heading ${totalClass}` : "", label);
+    header.scope = "col";
+    if (total) {
+      header.append(makeElement("strong", "", total));
+    }
+    headerRow.append(header);
+  }
+  tableHead.append(headerRow);
+  const tableBody = document.createElement("tbody");
+  for (const transaction of transactions) {
+    const row = document.createElement("tr");
+    const dateCell = makeElement("td", "transaction-date");
+    dateCell.append(
+      makeElement("strong", "", formatDate(transaction.date)),
+      makeElement(
+        "span",
+        "",
+        `${transaction.type === "given" ? "Loan given" : "Repayment received"} · ${formatElapsedDuration(transaction.date, todayDateString())}`,
+      ),
     );
-    const facts = makeElement("dl", "consumer-record-facts");
-    const values = [
-      ["Loan date", formatDate(loan.start_date)],
-      ["Closed date", loan.closed_date ? formatDate(loan.closed_date) : "Not closed"],
-      ["Recorded", formatDateTime(loan.created_at)],
-      ["Principal", formatCurrency(loan.principal)],
-      ["Current outstanding", formatCurrency(loanBalance(loan))],
-      ["Interest earned", formatCurrency(loanInterestEarned(loan))],
-      ["Annual rate", `${loan.annual_rate}%`],
-      ["Compounding", loan.compounding],
-    ];
-    for (const [label, value] of values) {
-      const fact = makeElement("div", "consumer-record-fact");
-      fact.append(makeElement("dt", "", label), makeElement("dd", "", value));
-      facts.append(fact);
-    }
-
-    const slipSection = makeElement("section", "consumer-record-section");
-    slipSection.append(makeElement("h4", "", "Consumer slip"));
-    appendSlipPhotos(slipSection, loan.slip_photos ?? loan.slip_photo);
-
-    const collateralSection = makeElement("section", "consumer-record-section");
-    collateralSection.append(makeElement("h4", "", "Collateral"));
-    const collateralItems = loan.collateral_items ?? [];
-    if (collateralItems.length === 0) {
-      collateralSection.append(makeElement("p", "record-empty", "No collateral recorded."));
+    const given = document.createElement("td");
+    const got = document.createElement("td");
+    const amountButton = makeElement(
+      "button",
+      `transaction-amount ${transaction.type === "given" ? "transaction-amount-given" : "transaction-amount-got"}`,
+      formatCurrency(transaction.amount),
+    );
+    amountButton.type = "button";
+    amountButton.setAttribute(
+      "aria-label",
+      `View ${transaction.type === "given" ? "loan given" : "repayment received"} transaction details`,
+    );
+    amountButton.addEventListener("click", () => openConsumerTransaction(transaction));
+    (transaction.type === "given" ? given : got).append(amountButton);
+    const imageCell = document.createElement("td");
+    if (hasSlipPhotos(transaction.photos)) {
+      const imageButton = makeElement("button", "transaction-image-button", "▧");
+      imageButton.type = "button";
+      imageButton.setAttribute("aria-label", "View attached image");
+      imageButton.title = "View attached image";
+      imageButton.addEventListener("click", () => openConsumerTransactionImages(transaction));
+      imageCell.append(imageButton);
     } else {
-      const collateralList = makeElement("ul", "record-list");
-      for (const item of collateralItems) {
-        collateralList.append(makeElement(
-          "li",
-          "",
-          `${item.item_type} · ${item.gross_weight} g gross / ${item.net_weight} g net · ${item.purity} · ${formatCurrency(item.assessed_value)} · valued ${formatDate(item.valuation_date)}`,
-        ));
-      }
-      collateralSection.append(collateralList);
+      imageCell.textContent = "—";
+      imageCell.className = "transaction-no-image";
     }
+    row.append(dateCell, given, got, imageCell);
+    tableBody.append(row);
+  }
+  table.append(tableHead, tableBody);
+  tableWrap.append(table);
 
-    const paymentSection = makeElement("section", "consumer-record-section");
-    paymentSection.append(makeElement("h4", "", "Payments"));
-    const payments = (loan.payments ?? []).slice().sort((a, b) => b.payment_date.localeCompare(a.payment_date));
-    if (payments.length === 0) {
-      paymentSection.append(makeElement("p", "record-empty", "No payments recorded."));
-    } else {
-      const paymentList = makeElement("ul", "record-list");
-      for (const payment of payments) {
-        paymentList.append(makeElement("li", "", `${formatDate(payment.payment_date)} · ${formatCurrency(payment.amount)}`));
-      }
-      paymentSection.append(paymentList);
-    }
+  consumerDetailPage.replaceChildren(heading, summary, loansHeading, tableWrap);
+}
 
-    const manageButton = makeElement("button", "button button-quiet", "View loan details");
-    manageButton.type = "button";
-    manageButton.addEventListener("click", () => openDetails(loan.id));
-    record.append(recordHeading, facts, slipSection, collateralSection, paymentSection, manageButton);
-    loanRecords.append(record);
+function openConsumerTransaction(transaction) {
+  const { loan } = transaction;
+  const transactionLabel = transaction.type === "given" ? "You gave" : "You got";
+  detailsContent.replaceChildren();
+  const heading = makeElement("div", "dialog-heading");
+  const title = document.createElement("div");
+  title.append(
+    makeElement("p", "eyebrow", "TRANSACTION DETAILS"),
+    makeElement("h2", "", transactionLabel),
+  );
+  heading.append(title);
+
+  const facts = makeElement("dl", "transaction-detail-facts");
+  const values = [
+    ["Transaction date", formatDate(transaction.date)],
+    ["Transaction amount", formatCurrency(transaction.amount)],
+    ["Principal amount", formatCurrency(loan.principal)],
+    ["Interest accrued by this date", formatCurrency(loanInterestEarned(loan, transaction.date))],
+    ["Interest duration", formatElapsedDuration(loan.start_date, transaction.date)],
+    ["Interest on principal", `${formatCurrency(loan.principal)} at ${loan.annual_rate}% annual, compounded ${loan.compounding}`],
+    ["Effective amount after transaction", formatCurrency(loanBalance(loan, transaction.date))],
+  ];
+  for (const [label, value] of values) {
+    const fact = makeElement("div", "transaction-detail-fact");
+    fact.append(makeElement("dt", "", label), makeElement("dd", "", value));
+    facts.append(fact);
+  }
+
+  const hint = makeElement(
+    "p",
+    "form-hint",
+    "Interest is calculated using the loan's existing compounding method. Repayments are not split into principal and interest.",
+  );
+  const footer = makeElement("div", "detail-footer");
+  const loanButton = makeElement("button", "button button-quiet", loan.closed_date ? "View loan details" : "Record repayment");
+  loanButton.type = "button";
+  loanButton.addEventListener("click", () => {
+    currentLoanId = loan.id;
+    renderDetails(loan);
+    detailsContent.querySelector('.payment-form input[name="amount"]')?.focus();
   });
+  const doneButton = makeElement("button", "button button-primary", "Done");
+  doneButton.type = "button";
+  doneButton.addEventListener("click", () => detailsDialog.close());
+  footer.append(loanButton, doneButton);
+  detailsContent.append(heading, facts, hint, footer);
+  currentLoanId = null;
+  detailsDialog.showModal();
+}
 
-  consumerDetailPage.replaceChildren(heading, summary, loansHeading, loanRecords);
+function openConsumerTransactionImages(transaction) {
+  detailsContent.replaceChildren();
+  const heading = makeElement("div", "dialog-heading");
+  const title = document.createElement("div");
+  title.append(
+    makeElement("p", "eyebrow", "TRANSACTION IMAGE"),
+    makeElement("h2", "", transaction.type === "given" ? "Loan image" : "Repayment image"),
+  );
+  heading.append(title);
+  const gallery = makeElement("section", "payment-section");
+  appendSlipPhotos(gallery, transaction.photos);
+  const doneButton = makeElement("button", "button button-primary", "Done");
+  doneButton.type = "button";
+  doneButton.addEventListener("click", () => detailsDialog.close());
+  detailsContent.append(heading, gallery, doneButton);
+  currentLoanId = null;
+  detailsDialog.showModal();
+}
+
+function openConsumerPaymentFlow(consumer) {
+  const activeLoans = consumer.loans.filter((loan) => !loan.closed_date);
+  if (activeLoans.length === 0) {
+    showNotice("This consumer has no active loan to receive a payment.");
+    return;
+  }
+  if (activeLoans.length === 1) {
+    openDetails(activeLoans[0].id, true);
+    return;
+  }
+
+  detailsContent.replaceChildren();
+  const heading = makeElement("div", "dialog-heading");
+  const title = document.createElement("div");
+  title.append(
+    makeElement("p", "eyebrow", "REPAYMENT"),
+    makeElement("h2", "", "Choose a loan"),
+  );
+  heading.append(title);
+  const hint = makeElement("p", "form-hint", "Choose which active loan this payment belongs to.");
+  const loanChoices = makeElement("div", "repayment-loan-choices");
+  for (const loan of activeLoans) {
+    const choice = makeElement(
+      "button",
+      "button button-quiet repayment-loan-choice",
+      `Loan from ${formatDate(loan.start_date)} · Outstanding ${formatCurrency(loanBalance(loan))}`,
+    );
+    choice.type = "button";
+    choice.addEventListener("click", () => {
+      currentLoanId = loan.id;
+      renderDetails(loan);
+      detailsContent.querySelector('.payment-form input[name="amount"]')?.focus();
+    });
+    loanChoices.append(choice);
+  }
+  const cancel = makeElement("button", "button button-quiet", "Cancel");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => detailsDialog.close());
+  const footer = makeElement("div", "detail-footer");
+  footer.append(cancel);
+  detailsContent.append(heading, hint, loanChoices, footer);
+  currentLoanId = null;
+  detailsDialog.showModal();
 }
 
 function renderDailyActivity() {
@@ -547,7 +697,7 @@ function downloadConsumerPdf(consumer) {
   pdf.save(`${safeName || "consumer"}-statement.pdf`);
 }
 
-function openLoanDialog() {
+function openLoanDialog(consumerKey = "") {
   accountForm.reset();
   selectedSlipFiles = [];
   renderSlipPhotoQueue();
@@ -563,13 +713,16 @@ function openLoanDialog() {
   }
   accountForm.elements.name.readOnly = false;
   accountForm.elements.phone.readOnly = false;
-  consumerSelect.value = "";
+  consumerSelect.value = consumerKey;
+  if (consumerSelect.value) {
+    consumerSelect.dispatchEvent(new Event("change"));
+  }
   accountForm.elements.startDate.value = todayDateString();
   accountForm.elements.startDate.max = todayDateString();
   accountForm.elements.valuationDate.value = todayDateString();
   accountForm.elements.valuationDate.max = todayDateString();
   accountDialog.showModal();
-  accountForm.elements.name.focus();
+  (consumerSelect.value ? accountForm.elements.principal : accountForm.elements.name).focus();
 }
 
 consumerSelect.addEventListener("change", () => {
@@ -582,7 +735,7 @@ consumerSelect.addEventListener("change", () => {
   phoneInput.readOnly = Boolean(consumer);
 });
 
-function openDetails(loanId) {
+function openDetails(loanId, focusPayment = false) {
   const loan = loans.find((item) => item.id === loanId);
   if (!loan) {
     return;
@@ -591,6 +744,9 @@ function openDetails(loanId) {
   currentLoanId = loanId;
   renderDetails(loan);
   detailsDialog.showModal();
+  if (focusPayment && !loan.closed_date) {
+    detailsContent.querySelector('.payment-form input[name="amount"]')?.focus();
+  }
 }
 
 function collateralFormFields(prefix = "") {
@@ -735,6 +891,66 @@ function renderDetails(loan) {
   }
   const paymentForm = makeElement("form", "payment-form");
   paymentForm.hidden = Boolean(loan.closed_date);
+  const paymentSlipFiles = [];
+  const paymentSlipQueue = makeElement("div", "payment-slip-queue");
+  const paymentSlipInput = document.createElement("input");
+  paymentSlipInput.type = "file";
+  paymentSlipInput.accept = "image/jpeg,image/png,image/webp";
+  paymentSlipInput.multiple = true;
+  paymentSlipInput.hidden = true;
+  const paymentSlipCamera = document.createElement("input");
+  paymentSlipCamera.type = "file";
+  paymentSlipCamera.accept = "image/jpeg,image/png,image/webp";
+  paymentSlipCamera.capture = "environment";
+  paymentSlipCamera.hidden = true;
+  const renderPaymentSlipQueue = () => {
+    paymentSlipQueue.replaceChildren();
+    if (paymentSlipFiles.length === 0) {
+      return;
+    }
+    paymentSlipQueue.append(makeElement("p", "slip-photo-count", `${paymentSlipFiles.length} of 5 photos selected`));
+    paymentSlipFiles.forEach((file, index) => {
+      const item = makeElement("div", "payment-slip-file");
+      item.append(makeElement("span", "slip-photo-queue-name", file.name || `Photo ${index + 1}`));
+      const remove = makeElement("button", "button button-quiet slip-photo-remove", "Remove");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove payment slip photo ${index + 1}`);
+      remove.addEventListener("click", () => {
+        paymentSlipFiles.splice(index, 1);
+        renderPaymentSlipQueue();
+      });
+      item.append(remove);
+      paymentSlipQueue.append(item);
+    });
+  };
+  const addPaymentSlipFiles = (files) => {
+    const additions = Array.from(files ?? []).filter((file) => file.size > 0);
+    if (paymentSlipFiles.length + additions.length > 5) {
+      showNotice("You can add up to 5 payment slip photos. Remove a photo before adding more.");
+      return;
+    }
+    paymentSlipFiles.push(...additions);
+    renderPaymentSlipQueue();
+  };
+  paymentSlipInput.addEventListener("change", () => {
+    addPaymentSlipFiles(paymentSlipInput.files);
+    paymentSlipInput.value = "";
+  });
+  paymentSlipCamera.addEventListener("change", () => {
+    addPaymentSlipFiles(paymentSlipCamera.files);
+    paymentSlipCamera.value = "";
+  });
+  const paymentSlipPicker = makeElement("div", "payment-slip-picker");
+  paymentSlipPicker.append(makeElement("span", "payment-slip-label", "Payment slip photo (optional · up to 5)"));
+  const paymentSlipActions = makeElement("div", "slip-photo-actions");
+  const choosePaymentSlip = makeElement("button", "button button-quiet", "Upload photos");
+  choosePaymentSlip.type = "button";
+  choosePaymentSlip.addEventListener("click", () => paymentSlipInput.click());
+  const capturePaymentSlip = makeElement("button", "button button-primary", "Take photo");
+  capturePaymentSlip.type = "button";
+  capturePaymentSlip.addEventListener("click", () => paymentSlipCamera.click());
+  paymentSlipActions.append(choosePaymentSlip, capturePaymentSlip);
+  paymentSlipPicker.append(paymentSlipActions, paymentSlipInput, paymentSlipCamera, paymentSlipQueue);
   const amountLabel = makeElement("label", "field");
   amountLabel.append(makeElement("span", "", "Amount (₹)"));
   const amountInput = document.createElement("input");
@@ -758,10 +974,10 @@ function renderDetails(loan) {
   dateLabel.append(dateInput);
   const paymentButton = makeElement("button", "button button-primary", "Save payment");
   paymentButton.type = "submit";
-  paymentForm.append(amountLabel, dateLabel, paymentButton);
+  paymentForm.append(amountLabel, dateLabel, paymentSlipPicker, paymentButton);
   paymentForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    void addPayment(loan.id, Number(amountInput.value), dateInput.value);
+    void addPayment(loan.id, Number(amountInput.value), dateInput.value, paymentSlipFiles);
   });
   paymentSection.append(paymentForm);
 
@@ -782,6 +998,10 @@ function renderDetails(loan) {
         makeElement("span", "", formatDate(payment.payment_date)),
         makeElement("strong", "", `− ${formatCurrency(payment.amount)}`),
       );
+      const photos = payment.slip_photos ?? payment.slip_photo;
+      if (hasSlipPhotos(photos)) {
+        appendSlipPhotos(item, photos);
+      }
       history.append(item);
     }
   }
@@ -848,7 +1068,7 @@ async function addCollateral(loanId, formData) {
   showNotice("Pledged item added.");
 }
 
-async function addPayment(loanId, amount, date) {
+async function addPayment(loanId, amount, date, slipFiles = []) {
   const loan = loans.find((item) => item.id === loanId);
   if (loan?.closed_date) {
     showNotice("This loan is already paid in full.");
@@ -866,6 +1086,18 @@ async function addPayment(loanId, amount, date) {
     showNotice(`Payment cannot exceed the outstanding balance on that date (${formatCurrency(loanBalance(loan, date))}).`);
     return;
   }
+  if (!staysWithinBalance(interestAccount(loan), { amount: roundCurrency(amount), date })) {
+    showNotice("This payment would make a later repayment exceed the outstanding balance.");
+    return;
+  }
+
+  let slipPhotos;
+  try {
+    slipPhotos = await readSlipPhotos(slipFiles);
+  } catch (error) {
+    showNotice(describeError(error));
+    return;
+  }
 
   loan.payments.push({
     id: crypto.randomUUID(),
@@ -873,10 +1105,20 @@ async function addPayment(loanId, amount, date) {
     amount: roundCurrency(amount),
     payment_date: date,
     created_at: new Date().toISOString(),
+    slip_photos: slipPhotos,
   });
   const closedAt = new Date().toISOString();
   const closed = closeLoanIfSettled(loan, loanBalance(loan, date), date, closedAt);
-  persistLoans();
+  if (!persistLoans()) {
+    loan.payments.pop();
+    if (closed) {
+      delete loan.closed_date;
+      delete loan.closed_at;
+    }
+    render();
+    renderDetails(loan);
+    return;
+  }
   render();
   renderDetails(loan);
   showNotice(closed ? "Payment recorded. Loan paid in full and closed; consumer history retained." : "Payment recorded.");
