@@ -8,7 +8,8 @@ A private, cloud-backed ledger for one lending business. The app records borrowe
 2. In its SQL Editor, run [`supabase/migrations/20261202000000_initial_ledger.sql`](./supabase/migrations/20261202000000_initial_ledger.sql), then [`supabase/migrations/20261206000000_ledger_photos_and_settlement.sql`](./supabase/migrations/20261206000000_ledger_photos_and_settlement.sql).
 3. In Supabase Authentication settings, turn off public sign-ups and create the administrator user from the dashboard. Sign in to this app using that user's email and password; there is no public account-registration flow.
 4. The project URL and publishable key are configured as browser-safe defaults. To override them locally, copy `.env.example` to `.env.local` and set the project URL and publishable/anon key. Never put a Supabase service-role key in the browser app or its environment.
-5. Install dependencies and start the development server:
+5. Open `/login.html` to sign in. Successful sign-in redirects to the dashboard at `/`; opening the dashboard without a session redirects back to the login page.
+6. Install dependencies and start the development server:
 
    ```sh
    npm install

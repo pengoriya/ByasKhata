@@ -29,9 +29,6 @@ const slipPhotoQueue = document.querySelector("#slip-photo-queue");
 const notice = document.querySelector("#notice");
 const appContent = document.querySelector("#app-content");
 const importFile = document.querySelector("#import-file");
-const loginPanel = document.querySelector("#login-panel");
-const loginForm = document.querySelector("#login-form");
-const loginNotice = document.querySelector("#login-notice");
 const authActions = document.querySelector("#auth-actions");
 const authUser = document.querySelector("#auth-user");
 let loans = [];
@@ -1351,51 +1348,6 @@ dailyDate.max = todayDateString();
 document.querySelector("#template-button").hidden = true;
 document.querySelector("#import-button").hidden = true;
 
-function showLoginNotice(message) {
-  loginNotice.textContent = message;
-  loginNotice.hidden = false;
-}
-
-function setAuthenticatedUser(user) {
-  currentUser = user;
-  const signedIn = Boolean(user);
-  loginPanel.hidden = signedIn;
-  appContent.hidden = !signedIn;
-  consumerDetailPage.hidden = !signedIn;
-  authActions.hidden = !signedIn;
-  document.querySelector("#template-button").hidden = !signedIn;
-  document.querySelector("#import-button").hidden = !signedIn;
-  authUser.textContent = user?.email ?? "";
-  loginNotice.hidden = true;
-  if (!signedIn) {
-    loans = [];
-    render();
-  }
-}
-
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submitButton = loginForm.querySelector('button[type="submit"]');
-  submitButton.disabled = true;
-  loginNotice.hidden = true;
-  const formData = new FormData(loginForm);
-  try {
-    const { error } = await supabase.auth.signInWithPassword({
-      email: String(formData.get("email")).trim(),
-      password: String(formData.get("password")),
-    });
-    if (error) {
-      console.error("Admin sign-in failed.", error);
-      showLoginNotice(`Could not sign in: ${describeError(error)}`);
-    }
-  } catch (error) {
-    console.error("Admin sign-in failed.", error);
-    showLoginNotice(`Could not sign in: ${describeError(error)}`);
-  } finally {
-    submitButton.disabled = false;
-  }
-});
-
 document.querySelector("#sign-out-button").addEventListener("click", async () => {
   try {
     const { error } = await supabase.auth.signOut();
@@ -1411,8 +1363,20 @@ document.querySelector("#sign-out-button").addEventListener("click", async () =>
 
 async function handleAuthSession(session) {
   const user = session?.user ?? null;
+  if (!user) {
+    currentUser = null;
+    window.location.replace("./login.html");
+    return;
+  }
+
   const changed = currentUser?.id !== user?.id;
-  setAuthenticatedUser(user);
+  currentUser = user;
+  appContent.hidden = false;
+  consumerDetailPage.hidden = false;
+  authActions.hidden = false;
+  document.querySelector("#template-button").hidden = false;
+  document.querySelector("#import-button").hidden = false;
+  authUser.textContent = user.email ?? "";
   if (user && changed) {
     try {
       await loadLoans();
@@ -1442,5 +1406,5 @@ supabase.auth.getSession()
   })
   .catch((error) => {
     console.error("Could not restore the sign-in session.", error);
-    showLoginNotice(`Could not restore sign-in: ${describeError(error)}`);
+    showNotice(`Could not restore sign-in: ${describeError(error)}`);
   });

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f6f2" />
+    <meta name="description" content="Sign in to the private Byaj Khata lending ledger." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>Sign in · Byaj Khata</title>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="./login.html" aria-label="Byaj Khata sign in">
+          <span class="brand-mark" aria-hidden="true">B</span>
+          <span>Byaj Khata</span>
+        </a>
+      </header>
+      <main>
+        <section class="login-panel">
+          <p class="eyebrow">PRIVATE ADMIN ACCESS</p>
+          <h1>Sign in to your ledger.</h1>
+          <p class="intro-copy">Use the administrator account created for this Supabase project.</p>
+          <form id="login-form" class="login-form">
+            <label class="field">
+              <span>Email</span>
+              <input name="email" type="email" autocomplete="username" required />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input name="password" type="password" autocomplete="current-password" required />
+            </label>
+            <button class="button button-primary" type="submit">Sign in</button>
+          </form>
+          <div id="login-notice" class="notice" role="status" aria-live="polite" hidden></div>
+        </section>
+      </main>
+      <footer class="footer">
+        <span>Private cloud ledger · Sign-in required.</span>
+        <span>Contact your administrator if you need access.</span>
+      </footer>
+    </div>
+    <script type="module" src="./login.mjs"></script>
+  </body>
+</html>
