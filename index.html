@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f5f6f2" />
     <meta
       name="description"
-      content="A local ledger demo for gold-backed loans, collateral, and compound interest."
+      content="A private cloud ledger for gold-backed loans, collateral, and compound interest."
     />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -25,9 +25,31 @@
           <button class="button button-quiet" id="import-button" type="button">Import CSV</button>
           <input id="import-file" type="file" accept="text/csv,.csv" hidden />
         </div>
+        <div id="auth-actions" class="topbar-actions" hidden>
+          <span id="auth-user" class="auth-user"></span>
+          <button class="button button-quiet" id="sign-out-button" type="button">Sign out</button>
+        </div>
       </header>
 
       <main>
+        <section id="login-panel" class="login-panel">
+          <p class="eyebrow">PRIVATE ADMIN ACCESS</p>
+          <h1>Sign in to your ledger.</h1>
+          <p class="intro-copy">Use the administrator account created for this Supabase project.</p>
+          <form id="login-form" class="login-form">
+            <label class="field">
+              <span>Email</span>
+              <input name="email" type="email" autocomplete="username" required />
+            </label>
+            <label class="field">
+              <span>Password</span>
+              <input name="password" type="password" autocomplete="current-password" required />
+            </label>
+            <button class="button button-primary" type="submit">Sign in</button>
+          </form>
+          <div id="login-notice" class="notice" role="status" aria-live="polite" hidden></div>
+        </section>
+
         <div id="app-content" hidden>
           <section class="intro">
             <div>
@@ -132,7 +154,7 @@
       </main>
 
       <footer class="footer">
-        <span>Local mode · Records are saved in this browser only.</span>
+        <span>Private cloud ledger · Sign-in required.</span>
         <span>CSV import and template download are available.</span>
       </footer>
     </div>

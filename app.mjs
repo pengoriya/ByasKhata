@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import { supabase } from "./supabase-client.mjs";
 import {
   calculateBalance,
   calculateInterestEarned,
@@ -28,8 +29,13 @@ const slipPhotoQueue = document.querySelector("#slip-photo-queue");
 const notice = document.querySelector("#notice");
 const appContent = document.querySelector("#app-content");
 const importFile = document.querySelector("#import-file");
-const storageKey = "byaj-khata-loans-v1";
-let loans = readStoredLoans();
+const loginPanel = document.querySelector("#login-panel");
+const loginForm = document.querySelector("#login-form");
+const loginNotice = document.querySelector("#login-notice");
+const authActions = document.querySelector("#auth-actions");
+const authUser = document.querySelector("#auth-user");
+let loans = [];
+let currentUser = null;
 let currentLoanId = null;
 let currentConsumerPage = 1;
 let noticeTimer;
@@ -65,28 +71,6 @@ function formatDate(value) {
 function formatDateTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Time unavailable" : dateTimeFormatter.format(date);
-}
-
-function readStoredLoans() {
-  try {
-    const saved = window.localStorage.getItem(storageKey);
-    const parsed = saved ? JSON.parse(saved) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (error) {
-    console.error("Could not read the saved local ledger.", error);
-    return [];
-  }
-}
-
-function persistLoans() {
-  try {
-    window.localStorage.setItem(storageKey, JSON.stringify(loans));
-    return true;
-  } catch (error) {
-    console.error("Could not save the local ledger.", error);
-    showNotice("Could not save this record in browser storage. Check available storage space.");
-    return false;
-  }
 }
 
 async function readSlipPhoto(file) {
@@ -268,6 +252,27 @@ function loanInterestEarned(loan, asOf = new Date()) {
 }
 
 async function loadLoans() {
+  const pageSize = 1000;
+  const data = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data: page, error } = await supabase
+      .from("loans")
+      .select("*, collateral_items(*), payments(*)")
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      throw error;
+    }
+    data.push(...page);
+    if (page.length < pageSize) {
+      break;
+    }
+  }
+  loans = data.map((loan) => ({
+    ...loan,
+    collateral_items: loan.collateral_items ?? [],
+    payments: loan.payments ?? [],
+  }));
   render();
   if (currentLoanId) {
     const loan = loans.find((item) => item.id === currentLoanId);
@@ -1060,9 +1065,17 @@ async function addCollateral(loanId, formData) {
     showNotice("This loan is closed and cannot accept new security.");
     return;
   }
-  loan.collateral_items.push({ ...item, id: crypto.randomUUID(), loan_id: loanId });
-  loan.collateral_items.at(-1).created_at = new Date().toISOString();
-  persistLoans();
+  const { data, error } = await supabase
+    .from("collateral_items")
+    .insert({ ...item, loan_id: loanId })
+    .select()
+    .single();
+  if (error) {
+    console.error("Could not save pledged item.", error);
+    showNotice(`Could not save pledged item: ${describeError(error)}`);
+    return;
+  }
+  loan.collateral_items.push(data);
   render();
   renderDetails(loan);
   showNotice("Pledged item added.");
@@ -1099,25 +1112,46 @@ async function addPayment(loanId, amount, date, slipFiles = []) {
     return;
   }
 
-  loan.payments.push({
-    id: crypto.randomUUID(),
+  const payment = {
     loan_id: loanId,
     amount: roundCurrency(amount),
     payment_date: date,
-    created_at: new Date().toISOString(),
     slip_photos: slipPhotos,
-  });
-  const closedAt = new Date().toISOString();
-  const closed = closeLoanIfSettled(loan, loanBalance(loan, date), date, closedAt);
-  if (!persistLoans()) {
-    loan.payments.pop();
-    if (closed) {
-      delete loan.closed_date;
-      delete loan.closed_at;
-    }
-    render();
-    renderDetails(loan);
+  };
+  const { data: savedPayment, error: paymentError } = await supabase
+    .from("payments")
+    .insert(payment)
+    .select()
+    .single();
+  if (paymentError) {
+    console.error("Could not save payment.", paymentError);
+    showNotice(`Could not save payment: ${describeError(paymentError)}`);
     return;
+  }
+  const updatedLoan = { ...loan, payments: [...loan.payments, savedPayment] };
+  const closedAt = new Date().toISOString();
+  const closed = closeLoanIfSettled(updatedLoan, loanBalance(updatedLoan, date), date, closedAt);
+  if (closed) {
+    const { error: closeError } = await supabase
+      .from("loans")
+      .update({ closed_date: updatedLoan.closed_date, closed_at: updatedLoan.closed_at })
+      .eq("id", loanId);
+    if (closeError) {
+      console.error("Payment was saved but the loan could not be marked as settled.", closeError);
+      showNotice(`Payment was saved, but the loan status could not be updated: ${describeError(closeError)}`);
+      try {
+        await loadLoans();
+      } catch (loadError) {
+        console.error("Saved payment could not be refreshed in the ledger.", loadError);
+        showNotice(`Payment was saved, but status update and refresh failed: ${describeError(loadError)}`);
+      }
+      return;
+    }
+  }
+  loan.payments = updatedLoan.payments;
+  if (closed) {
+    loan.closed_date = updatedLoan.closed_date;
+    loan.closed_at = updatedLoan.closed_at;
   }
   render();
   renderDetails(loan);
@@ -1129,32 +1163,40 @@ async function deleteLoan(loanId) {
   if (!loan || !window.confirm(`Delete the loan for ${loan.borrower_name}, its collateral, and payment history? This cannot be undone.`)) {
     return;
   }
+  const { error } = await supabase.from("loans").delete().eq("id", loanId);
+  if (error) {
+    console.error("Could not delete loan.", error);
+    showNotice(`Could not delete loan: ${describeError(error)}`);
+    return;
+  }
   loans = loans.filter((entry) => entry.id !== loanId);
-  persistLoans();
   currentLoanId = null;
   detailsDialog.close();
   render();
 }
 
 async function createLoanWithCollateral(loanData, collateralItems) {
-  const recordedAt = new Date().toISOString();
-  const loan = {
-    ...loanData,
-    id: crypto.randomUUID(),
-    created_at: recordedAt,
-    collateral_items: collateralItems.map((item) => ({
-      ...item,
-      id: crypto.randomUUID(),
-      created_at: recordedAt,
-    })),
-    payments: [],
-  };
-  loans.push(loan);
-  if (!persistLoans()) {
-    loans.pop();
-    throw new Error("The loan could not be saved in browser storage.");
+  const { slip_photos: slipPhotos = [], ...loanFields } = loanData;
+  const { data: loan, error: loanError } = await supabase
+    .from("loans")
+    .insert({ ...loanFields, slip_photos: slipPhotos })
+    .select()
+    .single();
+  if (loanError) {
+    throw loanError;
   }
-  return loan;
+  const { data: collateral, error: collateralError } = await supabase
+    .from("collateral_items")
+    .insert(collateralItems.map((item) => ({ ...item, loan_id: loan.id })))
+    .select();
+  if (collateralError) {
+    const { error: cleanupError } = await supabase.from("loans").delete().eq("id", loan.id);
+    if (cleanupError) {
+      console.error("Could not roll back loan after collateral save failed.", cleanupError);
+    }
+    throw collateralError;
+  }
+  return { ...loan, collateral_items: collateral, payments: [] };
 }
 
 function downloadCsv(filename, contents) {
@@ -1304,13 +1346,101 @@ for (const dialog of [accountDialog, detailsDialog]) {
   });
 }
 
-// Supabase is disabled; the ledger is stored in this browser.
 dailyDate.value = todayDateString();
 dailyDate.max = todayDateString();
-document.querySelector("#template-button").hidden = false;
-document.querySelector("#import-button").hidden = false;
-render();
-const requestedConsumerKey = new URLSearchParams(window.location.search).get("consumer");
-if (requestedConsumerKey && consumerDetailPage.hidden) {
-  showNotice("That consumer record could not be found.");
+document.querySelector("#template-button").hidden = true;
+document.querySelector("#import-button").hidden = true;
+
+function showLoginNotice(message) {
+  loginNotice.textContent = message;
+  loginNotice.hidden = false;
 }
+
+function setAuthenticatedUser(user) {
+  currentUser = user;
+  const signedIn = Boolean(user);
+  loginPanel.hidden = signedIn;
+  appContent.hidden = !signedIn;
+  consumerDetailPage.hidden = !signedIn;
+  authActions.hidden = !signedIn;
+  document.querySelector("#template-button").hidden = !signedIn;
+  document.querySelector("#import-button").hidden = !signedIn;
+  authUser.textContent = user?.email ?? "";
+  loginNotice.hidden = true;
+  if (!signedIn) {
+    loans = [];
+    render();
+  }
+}
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submitButton = loginForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  loginNotice.hidden = true;
+  const formData = new FormData(loginForm);
+  try {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: String(formData.get("email")).trim(),
+      password: String(formData.get("password")),
+    });
+    if (error) {
+      console.error("Admin sign-in failed.", error);
+      showLoginNotice(`Could not sign in: ${describeError(error)}`);
+    }
+  } catch (error) {
+    console.error("Admin sign-in failed.", error);
+    showLoginNotice(`Could not sign in: ${describeError(error)}`);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+document.querySelector("#sign-out-button").addEventListener("click", async () => {
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      console.error("Could not sign out.", error);
+      showNotice(`Could not sign out: ${describeError(error)}`);
+    }
+  } catch (error) {
+    console.error("Could not sign out.", error);
+    showNotice(`Could not sign out: ${describeError(error)}`);
+  }
+});
+
+async function handleAuthSession(session) {
+  const user = session?.user ?? null;
+  const changed = currentUser?.id !== user?.id;
+  setAuthenticatedUser(user);
+  if (user && changed) {
+    try {
+      await loadLoans();
+      const requestedConsumerKey = new URLSearchParams(window.location.search).get("consumer");
+      if (requestedConsumerKey && consumerDetailPage.hidden) {
+        showNotice("That consumer record could not be found.");
+      }
+    } catch (error) {
+      console.error("Could not load the Supabase ledger.", error);
+      showNotice(`Could not load ledger: ${describeError(error)}`);
+    }
+  }
+}
+
+supabase.auth.onAuthStateChange((_event, session) => {
+  window.setTimeout(() => {
+    void handleAuthSession(session);
+  }, 0);
+});
+
+supabase.auth.getSession()
+  .then(({ data, error }) => {
+    if (error) {
+      throw error;
+    }
+    return handleAuthSession(data.session);
+  })
+  .catch((error) => {
+    console.error("Could not restore the sign-in session.", error);
+    showLoginNotice(`Could not restore sign-in: ${describeError(error)}`);
+  });
