@@ -56,8 +56,8 @@
               <strong id="summary-principal">₹0.00</strong>
             </article>
             <article class="summary-card">
-              <span class="summary-label">Assessed gold value</span>
-              <strong id="summary-collateral">₹0.00</strong>
+              <span class="summary-label">Total gold weight</span>
+              <strong id="summary-gold-weight">0.000 g</strong>
             </article>
             <article class="summary-card summary-card-accent">
               <span class="summary-label">Total outstanding</span>
@@ -208,11 +208,13 @@
             <span>Purity / karat</span>
             <input name="purity" type="text" maxlength="40" placeholder="For example, 22K" required />
           </label>
-          <label class="field">
-            <span>Assessed value (₹)</span>
-            <input name="assessedValue" type="number" min="0.01" step="0.01" inputmode="decimal" required />
-          </label>
+          <div class="field">
+            <label for="assessed-value">Assessed value (₹)</label>
+            <input id="assessed-value" name="assessedValue" type="number" min="0.01" step="0.01" inputmode="decimal" required />
+            <button class="button button-quiet gold-rate-use" type="button" data-gold-rate-use>Use estimate</button>
+          </div>
         </div>
+        <p class="gold-rate-status" data-gold-rate-status aria-live="polite">Loading global 24K spot reference in INR…</p>
         <label class="field">
           <span>Valuation date</span>
           <input name="valuationDate" type="date" required />

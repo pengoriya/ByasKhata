@@ -1074,6 +1074,26 @@ h1 {
   gap: 12px;
 }
 
+.gold-rate-use {
+  min-height: 32px;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 0 10px;
+  font-size: 10px;
+}
+
+.gold-rate-use:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.gold-rate-status {
+  margin: -4px 0 14px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .form-hint {
   margin: -1px 0 20px;
   color: var(--muted);

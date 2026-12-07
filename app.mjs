@@ -12,6 +12,7 @@ import { groupLoansByConsumer, paginateConsumers } from "./consumers.mjs";
 import { getDailyLending } from "./lending-activity.mjs";
 import { closeLoanIfSettled } from "./loan-status.mjs";
 import { buildConsumerTransactions, formatElapsedDuration } from "./transactions.mjs";
+import { calculateGoldValue, fetchGoldSpotRate } from "./gold-rate.mjs";
 
 const accountDialog = document.querySelector("#account-dialog");
 const accountForm = document.querySelector("#account-form");
@@ -39,6 +40,7 @@ let noticeTimer;
 let selectedSlipFiles = [];
 let slipPhotoPreviewUrls = [];
 const consumersPerPage = 25;
+const goldRateBindings = new WeakMap();
 
 const currency = new Intl.NumberFormat("en-IN", {
   style: "currency",
@@ -287,14 +289,14 @@ function render() {
     .filter((consumer) => `${consumer.borrower_name} ${consumer.phone}`.toLocaleLowerCase().includes(query))
     .sort((a, b) => a.borrower_name.localeCompare(b.borrower_name));
   const totalPrincipal = loans.reduce((total, loan) => total + Number(loan.principal), 0);
-  const totalCollateral = loans.reduce((total, loan) => total
-    + (loan.collateral_items ?? []).reduce((value, item) => value + Number(item.assessed_value), 0), 0);
+  const totalGoldWeight = loans.reduce((total, loan) => total
+    + (loan.collateral_items ?? []).reduce((weight, item) => weight + Number(item.net_weight), 0), 0);
   const totalOutstanding = loans.reduce((total, loan) => total + loanBalance(loan), 0);
   const totalInterestEarned = loans.reduce((total, loan) => total + loanInterestEarned(loan), 0);
 
   document.querySelector("#summary-count").textContent = String(loans.length);
   document.querySelector("#summary-principal").textContent = formatCurrency(totalPrincipal);
-  document.querySelector("#summary-collateral").textContent = formatCurrency(totalCollateral);
+  document.querySelector("#summary-gold-weight").textContent = `${totalGoldWeight.toFixed(3)} g`;
   document.querySelector("#summary-outstanding").textContent = formatCurrency(totalOutstanding);
   document.querySelector("#summary-interest").textContent = formatCurrency(totalInterestEarned);
   const page = paginateConsumers(visibleConsumers, currentConsumerPage, consumersPerPage);
@@ -724,7 +726,63 @@ function openLoanDialog(consumerKey = "") {
   accountForm.elements.valuationDate.value = todayDateString();
   accountForm.elements.valuationDate.max = todayDateString();
   accountDialog.showModal();
+  bindGoldRateEstimate(accountForm);
   (consumerSelect.value ? accountForm.elements.principal : accountForm.elements.name).focus();
+}
+
+function bindGoldRateEstimate(form, prefix = "") {
+  goldRateBindings.get(form)?.abort();
+  const controller = new AbortController();
+  goldRateBindings.set(form, controller);
+  const status = form.querySelector("[data-gold-rate-status]");
+  const useButton = form.querySelector("[data-gold-rate-use]");
+  const netWeightInput = form.elements.namedItem(`${prefix}netWeight`);
+  const purityInput = form.elements.namedItem(`${prefix}purity`);
+  const assessedValueInput = form.elements.namedItem(`${prefix}assessedValue`);
+  if (!status || !useButton || !netWeightInput || !purityInput || !assessedValueInput) {
+    return;
+  }
+
+  let rate;
+  let estimatedValue;
+  const updatedLabel = (value) => {
+    const updated = new Date(value);
+    return Number.isNaN(updated.getTime()) ? "" : ` · updated ${formatDateTime(updated)}`;
+  };
+  const updateEstimate = () => {
+    if (!rate) {
+      return;
+    }
+    try {
+      estimatedValue = calculateGoldValue(netWeightInput.value, purityInput.value, rate.rupeesPerGram);
+      status.textContent = `Global 24K spot reference: ${formatCurrency(rate.rupeesPerGram)}/g${updatedLabel(rate.updatedAt)} (not the India-local market rate) · estimated collateral: ${formatCurrency(estimatedValue)}. Excludes Indian taxes, duties, and jeweller premiums.`;
+      useButton.disabled = false;
+    } catch {
+      estimatedValue = undefined;
+      status.textContent = `Global 24K spot reference: ${formatCurrency(rate.rupeesPerGram)}/g${updatedLabel(rate.updatedAt)} (not the India-local market rate). Enter net weight and purity (for example 22K or 916) to estimate value.`;
+      useButton.disabled = true;
+    }
+  };
+
+  useButton.disabled = true;
+  useButton.addEventListener("click", () => {
+    if (Number.isFinite(estimatedValue)) {
+      assessedValueInput.value = estimatedValue.toFixed(2);
+      assessedValueInput.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }, { signal: controller.signal });
+  netWeightInput.addEventListener("input", updateEstimate, { signal: controller.signal });
+  purityInput.addEventListener("input", updateEstimate, { signal: controller.signal });
+  status.textContent = "Loading global 24K spot reference in INR…";
+  void fetchGoldSpotRate().then((liveRate) => {
+    rate = liveRate;
+    updateEstimate();
+    if (!estimatedValue) {
+      status.textContent = `Global 24K spot reference: ${formatCurrency(rate.rupeesPerGram)}/g${updatedLabel(rate.updatedAt)} (not the India-local market rate). Excludes Indian taxes, duties, and jeweller premiums.`;
+    }
+  }).catch(() => {
+    status.textContent = "Today's gold rate could not be loaded. Check your connection and reopen this form to retry.";
+  });
 }
 
 consumerSelect.addEventListener("change", () => {
@@ -774,11 +832,13 @@ function collateralFormFields(prefix = "") {
         <span>Purity / karat</span>
         <input name="${prefix}purity" type="text" maxlength="40" placeholder="For example, 22K" required />
       </label>
-      <label class="field">
-        <span>Assessed value (₹)</span>
-        <input name="${prefix}assessedValue" type="number" min="0.01" step="0.01" inputmode="decimal" required />
-      </label>
+      <div class="field">
+        <label for="${prefix}assessed-value">Assessed value (₹)</label>
+        <input id="${prefix}assessed-value" name="${prefix}assessedValue" type="number" min="0.01" step="0.01" inputmode="decimal" required />
+        <button class="button button-quiet gold-rate-use" type="button" data-gold-rate-use>Use estimate</button>
+      </div>
     </div>
+    <p class="gold-rate-status" data-gold-rate-status aria-live="polite">Loading today's 24K gold spot converted to INR…</p>
     <label class="field">
       <span>Valuation date</span>
       <input name="${prefix}valuationDate" type="date" max="${todayDateString()}" value="${todayDateString()}" required />
@@ -884,6 +944,7 @@ function renderDetails(loan) {
     event.preventDefault();
     void addCollateral(loan.id, new FormData(addCollateralForm));
   });
+  bindGoldRateEstimate(addCollateralForm, "new");
   collateralSection.append(addCollateralForm);
 
   const paymentSection = makeElement("section", "payment-section");
